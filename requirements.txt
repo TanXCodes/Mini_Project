@@ -7,3 +7,6 @@ matplotlib
 joblib
 pyyaml
 pytest
+
+folium
+streamlit-folium

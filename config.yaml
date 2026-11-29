@@ -13,7 +13,13 @@ scenarios:
   - {name: midday_normal,        time_slot: midday,       accident: false}
   - {name: morning_peak,         time_slot: morning_peak, accident: false}
   - {name: evening_peak,         time_slot: evening_peak, accident: false}
-  - {name: evening_peak_accident, time_slot: evening_peak, accident: true}
+  - name: evening_peak_accident
+    time_slot: evening_peak
+    accident: true
+    affected_segments:
+      - "12451306645_3399067454_0"
+      - "4761188837_11964724285_0"
+      - "1620344798_254920166_0"
 
 # Signal simulation (Tanay). Only 5 real signals in data, so extra ones are simulated.
 signals:
