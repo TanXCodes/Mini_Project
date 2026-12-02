@@ -1,4 +1,4 @@
-"""Team Vortex - AI-Based Emergency Corridor System
+"""LifeLane — AI-Based Emergency Corridor System
 Run: python -m streamlit run app/app.py
 """
 
@@ -23,7 +23,7 @@ from src.simulator import load_config, load_signal_nodes, run_simulation
 # ---------------- CONFIGURATION ----------------
 
 st.set_page_config(
-    page_title="VORTEX — Emergency Corridor Dispatch",
+    page_title="LifeLane — Emergency Corridor Dispatch",
     page_icon="🚑",
     layout="wide",
 )
@@ -1436,7 +1436,7 @@ def render_overview_page():
             st.dataframe(scenario_table, width="stretch", hide_index=True)
 
     st.caption(
-        "Scope note: VORTEX is a simulation-based dispatch prototype on Koramangala OSM geometry (12.93°N, 77.62°E); "
+        "Scope note: LifeLane is a simulation-based dispatch prototype on Koramangala OSM geometry (12.93°N, 77.62°E); "
         "it does not actuate live roadside hardware."
     )
 
@@ -1550,7 +1550,7 @@ def render_simulation_results(payload):
             st.download_button(
                 "Download Simulation CSV",
                 summary.to_csv(index=False),
-                file_name="vortex_simulation_results.csv",
+                file_name="lifelane_simulation_results.csv",
                 mime="text/csv",
             )
 
@@ -1681,9 +1681,9 @@ def render_simulation_page(use_ml):
                     )
                     runs = simulate_route(evaluated[0]["sim_route"])
 
-                next_run_id = st.session_state.get("vortex_sim_run_id", 0) + 1
-                st.session_state["vortex_sim_run_id"] = next_run_id
-                st.session_state["vortex_sim_result"] = {
+                next_run_id = st.session_state.get("lifelane_sim_run_id", 0) + 1
+                st.session_state["lifelane_sim_run_id"] = next_run_id
+                st.session_state["lifelane_sim_result"] = {
                     "run_id": next_run_id,
                     "key": current_key,
                     "evaluated": evaluated,
@@ -1697,8 +1697,8 @@ def render_simulation_page(use_ml):
             except (NoPath, ValueError) as error:
                 st.error(f"Simulation could not run for this selection: {error}")
 
-    if "vortex_sim_result" in st.session_state:
-        payload = st.session_state["vortex_sim_result"]
+    if "lifelane_sim_result" in st.session_state:
+        payload = st.session_state["lifelane_sim_result"]
         if payload["key"] != current_key:
             st.info("Inputs changed since the last run — click **Calculate Route & Run Simulation** to refresh.")
         render_simulation_results(payload)
@@ -1778,14 +1778,14 @@ def render_analytics_page():
                         completed += 1
                         progress.progress(completed / total_evals)
 
-            st.session_state["vortex_ml_analytics"] = pd.DataFrame(all_results)
+            st.session_state["lifelane_ml_analytics"] = pd.DataFrame(all_results)
             status.success("Fair ML OFF vs ML ON benchmark completed successfully.")
         except (NoPath, ValueError) as error:
             status.empty()
             st.error(f"Benchmark failed: {error}")
 
-    if "vortex_ml_analytics" in st.session_state:
-        data = st.session_state["vortex_ml_analytics"]
+    if "lifelane_ml_analytics" in st.session_state:
+        data = st.session_state["lifelane_ml_analytics"]
         off_df = data[data["ML Routing"] == "Disabled"].set_index(["Trip", "Scenario"])
         on_df = data[data["ML Routing"] == "Enabled"].set_index(["Trip", "Scenario"])
         ml_road_savings = off_df["Actual Road Cost (s)"] - on_df["Actual Road Cost (s)"]
@@ -1856,7 +1856,7 @@ def render_analytics_page():
             st.download_button(
                 "Download Complete ML Comparison CSV",
                 data.to_csv(index=False),
-                file_name="vortex_ml_comparison.csv",
+                file_name="lifelane_ml_comparison.csv",
                 mime="text/csv",
             )
 
@@ -1941,8 +1941,8 @@ def render_ml_insights_page():
 
 st.sidebar.markdown(
     '<div class="brand-lockup">'
-    '<div class="brand-eyebrow">Team Vortex · GLA University</div>'
-    '<div class="brand-title">🚑 VORTEX</div>'
+    '<div class="brand-eyebrow">AI Emergency Dispatch</div>'
+    '<div class="brand-title">🚑 LifeLane</div>'
     '<div class="brand-sub">Emergency Corridor Dispatch</div>'
     '</div>',
     unsafe_allow_html=True,
