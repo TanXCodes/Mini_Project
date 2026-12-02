@@ -1,5 +1,7 @@
 # LifeLane — AI-Based Emergency Corridor & Signal Preemption System
 
+**Live Demo:** https://lifelane-ai.streamlit.app
+
 **LifeLane** is an intelligent emergency ambulance dispatch prototype built on **Koramangala, Bengaluru** OpenStreetMap road geometry (`1,240` junctions, `3,138` directed edges, `20` traffic signals). It forecasts road-segment congestion using supervised Machine Learning, routes around localized accident bottlenecks via Dijkstra shortest paths, and simulates emergency green-wave signal preemption across `30` randomized signal-cycle seeds.
 
 ---

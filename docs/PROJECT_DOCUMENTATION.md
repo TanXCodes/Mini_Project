@@ -1,6 +1,7 @@
 # LifeLane — Project Documentation
 
 > **AI-Based Emergency Corridor & Signal Preemption System**  
+> **Live Demo:** https://lifelane-ai.streamlit.app  
 > A simulation prototype built on **Koramangala, Bengaluru** OpenStreetMap road geometry to route emergency ambulances around congestion and accidents while simulating green-wave traffic signal preemption.
 
 ---
