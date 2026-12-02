@@ -27,6 +27,13 @@ class SignalController:
         crossing_s=4,
         recovery_s=2,
     ):
+        if cycle_s <= 0:
+            raise ValueError("cycle_s must be positive")
+        if not (0 <= green_s <= cycle_s):
+            raise ValueError("green_s must be between 0 and cycle_s")
+        if priority_timeout_s < 0 or transition_s < 0 or crossing_s < 0 or recovery_s < 0:
+            raise ValueError("signal phase durations must be non-negative")
+
         self.junction_id = junction_id
 
         # Normal signal cycle
