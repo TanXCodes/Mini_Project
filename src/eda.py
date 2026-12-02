@@ -1,7 +1,10 @@
 """Owner: Tamanna. EDA for traffic delay analysis."""
 
 import matplotlib.pyplot as plt
-from prepare_data import build_dataset
+try:
+    from src.prepare_data import build_dataset
+except ImportError:
+    from prepare_data import build_dataset
 
 
 def create_eda_plots():

@@ -13,8 +13,10 @@ Optimizations:
 """
 
 import os
+from collections import OrderedDict
 
 import joblib
+import numpy as np
 import pandas as pd
 
 
@@ -23,6 +25,7 @@ MODEL_PATH = "models/delay_model.joblib"
 TRAFFIC_PATH = "data/traffic_raw.csv"
 EDGES_PATH = "data/edges.csv"
 NODES_PATH = "data/nodes.csv"
+MAX_SCENARIO_CACHE = 64
 
 
 # -------------------------------------------------------------------
@@ -31,7 +34,7 @@ NODES_PATH = "data/nodes.csv"
 
 _MODEL = None
 _STATIC_DATA = None
-_SCENARIO_CACHE = {}
+_SCENARIO_CACHE = OrderedDict()
 
 
 # -------------------------------------------------------------------
@@ -130,7 +133,10 @@ def predict_delay(features):
         errors="ignore",
     )
 
-    predictions = model.predict(features)
+    if features.empty:
+        raise ValueError("features must contain at least one row")
+
+    predictions = np.maximum(np.asarray(model.predict(features), dtype=float), 0.0)
 
     # Return a float for one row.
     if len(predictions) == 1:
@@ -147,6 +153,7 @@ def _build_scenario_cache(
     time_slot,
     accident,
     affected_segments=None,
+    localized_incident_model=False,
 ):
     """Predict delays for all road segments for one scenario.
 
@@ -169,9 +176,11 @@ def _build_scenario_cache(
         str(time_slot),
         bool(accident),
         affected_segments,
+        bool(localized_incident_model),
     )
 
     if cache_key in _SCENARIO_CACHE:
+        _SCENARIO_CACHE.move_to_end(cache_key)
         return _SCENARIO_CACHE[cache_key]
 
     data = _load_static_data()
@@ -314,24 +323,25 @@ def _build_scenario_cache(
     )
 
     # ---------------------------------------------------------------
-    # Accident handling.
-    #
-    # For controlled localized accidents, incident_flag remains False
-    # through a 2x multiplier on affected segments only.
-    # for all segments. The accident effect is applied separately
-    #
-    # If accident=True and affected_segments is empty,
-    # backward compatibility applies the incident flag to all segments.
+    # Accident handling & lane-blockage capacity physics.
     # ---------------------------------------------------------------
 
+    affected_mask = df["segment_id"].astype(str).isin(affected_segments)
+    df["capacity"] = pd.to_numeric(df["capacity"], errors="coerce").fillna(0.0).astype(float)
+    df["volume"] = pd.to_numeric(df["volume"], errors="coerce").fillna(0.0).astype(float)
+
     if accident and affected_segments:
-        # Controlled localized accident experiment:
-        # Keep incident_flag False for every segment.
-        # Apply the accident effect separately using the 2x multiplier.
-        df["incident_flag"] = False
+        if localized_incident_model:
+            # Model an accident as a 75% lane blockage (capacity drop) + incident flag.
+            df["incident_flag"] = affected_mask
+            df.loc[affected_mask, "capacity"] = df.loc[affected_mask, "capacity"] * 0.25
+        else:
+            # Controlled localized accident experiment:
+            # Keep incident_flag False and apply the 2x multiplier below.
+            df["incident_flag"] = False
 
     elif accident:
-        # Preserve backward-compatible network-wide accident behaviour
+        # Backward-compatible network-wide accident behaviour
         # when no specific affected segments are supplied.
         df["incident_flag"] = True
 
@@ -342,15 +352,7 @@ def _build_scenario_cache(
     # VC ratio.
     # ---------------------------------------------------------------
 
-    df["vc_ratio"] = (
-        df["volume"]
-        / df["capacity"].replace(0, pd.NA)
-    )
-
-    df["vc_ratio"] = (
-        df["vc_ratio"]
-        .fillna(0.0)
-    )
+    df["vc_ratio"] = np.where(df["capacity"] > 0.0, df["volume"] / df["capacity"], 0.0)
 
     # ---------------------------------------------------------------
     # Make sure categorical/bool columns have usable values.
@@ -457,27 +459,22 @@ def _build_scenario_cache(
     )
 
     # ---------------------------------------------------------------
-    # Accident multiplier.
-    #
-    # Only affected segments get the additional increase when
-    # affected_segments is explicitly supplied.
+    # Accident / Oversaturation queue delay.
     # ---------------------------------------------------------------
 
     if accident and affected_segments:
-
-        affected_mask = (
-            df["segment_id"]
-            .astype(str)
-            .isin(affected_segments)
-        )
-
-        df.loc[
-            affected_mask,
-            "predicted_delay_seconds"
-        ] *= 2.0
+        if localized_incident_model:
+            # BPR oversaturation queue term when blocked capacity drives V/C > 1.0
+            excess_vc = np.where(
+                affected_mask & (df["vc_ratio"] > 1.0),
+                (df["vc_ratio"] - 1.0) * 12.0,
+                0.0,
+            )
+            df["predicted_delay_seconds"] = df["predicted_delay_seconds"] + excess_vc
+        else:
+            df.loc[affected_mask, "predicted_delay_seconds"] *= 2.0
 
     elif accident:
-
         # Backward-compatible behavior when no specific
         # affected segments were supplied.
         df["predicted_delay_seconds"] *= 2.0
@@ -494,6 +491,8 @@ def _build_scenario_cache(
     )
 
     _SCENARIO_CACHE[cache_key] = delay_dict
+    if len(_SCENARIO_CACHE) > MAX_SCENARIO_CACHE:
+        _SCENARIO_CACHE.popitem(last=False)
 
     return delay_dict
 
@@ -501,6 +500,27 @@ def _build_scenario_cache(
 # -------------------------------------------------------------------
 # Routing function
 # -------------------------------------------------------------------
+
+def get_scenario_delays(scenario):
+    """Return the cached {segment_id: delay_seconds} map for a scenario."""
+    if scenario is None:
+        scenario = {}
+
+    time_slot = scenario.get("time_slot", "night")
+    accident = scenario.get(
+        "accident",
+        scenario.get("incident_flag", False),
+    )
+    affected_segments = scenario.get("affected_segments", [])
+    localized_incident_model = scenario.get("localized_incident_model", False)
+
+    return _build_scenario_cache(
+        time_slot=time_slot,
+        accident=bool(accident),
+        affected_segments=affected_segments,
+        localized_incident_model=bool(localized_incident_model),
+    )
+
 
 def delay_fn(segment_id, scenario):
     """Return predicted delay for one segment in seconds.
@@ -528,34 +548,7 @@ def delay_fn(segment_id, scenario):
     The scenario is batch-predicted once and cached.
     This function then performs a simple dictionary lookup.
     """
-
-    if scenario is None:
-        scenario = {}
-
-    time_slot = scenario.get(
-        "time_slot",
-        "night",
-    )
-
-    accident = scenario.get(
-        "accident",
-        scenario.get(
-            "incident_flag",
-            False,
-        ),
-    )
-
-    affected_segments = scenario.get(
-        "affected_segments",
-        [],
-    )
-
-    # Build/retrieve the complete scenario prediction.
-    delay_dict = _build_scenario_cache(
-        time_slot=time_slot,
-        accident=bool(accident),
-        affected_segments=affected_segments,
-    )
+    delay_dict = get_scenario_delays(scenario)
 
     # Fast dictionary lookup.
     return float(
