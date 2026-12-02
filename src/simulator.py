@@ -24,12 +24,13 @@ def load_signal_nodes(nodes_csv, edges_csv, extra=15):
     nodes = pd.read_csv(nodes_csv)
     edges = pd.read_csv(edges_csv)
 
-    real = set(nodes.loc[nodes["has_signal"], "junction_id"])
+    has_signal = nodes["has_signal"].fillna(False).astype(bool)
+    real = set(nodes.loc[has_signal, "junction_id"])
     degree = pd.concat(
         [edges["from_node"], edges["to_node"]]
     ).value_counts()
 
-    simulated = set(degree.index[:extra])
+    simulated = set(degree.index[:max(0, int(extra))])
     return real | simulated
 
 
@@ -57,6 +58,8 @@ def run_simulation(route, mode, seed, signal_nodes=None, config=None):
 
     path = route["path"]
     seg_times = route["segment_times_s"]
+    if len(seg_times) != max(0, len(path) - 1):
+        raise ValueError("route segment_times_s length must match path transitions")
 
     rng = random.Random(seed)
     priority = mode == "priority"
@@ -65,6 +68,7 @@ def run_simulation(route, mode, seed, signal_nodes=None, config=None):
     t = 0.0
     total_wait = 0.0
     total_priority_time = 0.0
+    total_cross_traffic_delay = 0.0
     red_stops = 0
     events = []
 
@@ -122,6 +126,12 @@ def run_simulation(route, mode, seed, signal_nodes=None, config=None):
 
                 priority_time = sig.priority_duration_s
                 total_priority_time += priority_time
+                if priority_time > 0:
+                    total_cross_traffic_delay += sum(
+                        float(ev["duration_s"])
+                        for ev in sig.last_events
+                        if ev["state"] in {"PRIORITY_TRANSITION", "PRIORITY_GREEN", "RECOVERY"}
+                    )
                 t += priority_time
 
             t += wait
@@ -131,6 +141,7 @@ def run_simulation(route, mode, seed, signal_nodes=None, config=None):
         "journey_time_s": round(t, 1),
         "wait_time_s": round(total_wait, 1),
         "priority_time_s": round(total_priority_time, 1),
+        "cross_traffic_delay_s": round(total_cross_traffic_delay, 1),
         "red_stops": red_stops,
         "events": events,
     }

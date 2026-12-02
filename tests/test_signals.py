@@ -213,3 +213,33 @@ def test_priority_uses_shorter_remaining_red_wait():
 
     assert s.priority_duration_s == 1
     assert s.last_events[0]["duration_s"] == 1
+
+
+def test_signal_validation_and_route_length_guard():
+    with pytest.raises(ValueError, match="cycle_s"):
+        SignalController("J1", cycle_s=0)
+
+    with pytest.raises(ValueError, match="green_s"):
+        SignalController("J1", cycle_s=60, green_s=70)
+
+    with pytest.raises(ValueError, match="segment_times_s"):
+        run_simulation({"path": [1, 2, 3], "segment_times_s": [10]}, "normal", 0, {2})
+
+
+def test_cross_traffic_delay_reported_on_preemption():
+    cfg = {
+        "signals": {
+            "cycle_s": 90,
+            "green_s": 40,
+            "priority_timeout_s": 30,
+            "transition_s": 5,
+            "crossing_s": 4,
+            "recovery_s": 2,
+            "extra_simulated_signals": 0,
+        }
+    }
+    route = {"path": [1, 2, 3], "segment_times_s": [60, 60]}
+    result = run_simulation(route, "priority", 7, {2}, cfg)
+    # Seed 7 hits node 2 during red phase (transition 0.9s + crossing 4s + recovery 2s = 6.9s)
+    assert result["priority_time_s"] == pytest.approx(0.9)
+    assert result["cross_traffic_delay_s"] == pytest.approx(6.9)

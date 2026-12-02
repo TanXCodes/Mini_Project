@@ -25,11 +25,12 @@ runs = []
 
 for trip_index, trip in enumerate(cfg["trips"], start=1):
     for scenario in cfg["scenarios"]:
+        eval_scenario = {**scenario, "localized_incident_model": bool(scenario.get("accident"))}
 
         route = compute_route(
             trip["source"],
             trip["hospital"],
-            scenario=scenario,
+            scenario=eval_scenario,
             delay_fn=delay_fn,
             G=G,
         )

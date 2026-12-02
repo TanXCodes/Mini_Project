@@ -31,8 +31,17 @@ signals:
   recovery_s: 2
   extra_simulated_signals: 15
 
-# Ambulance pairs (node ids), fill after checking nodes.csv
+simulation:
+  n_runs: 30
+
+# Ambulance pairs (node ids) in Koramangala, Bengaluru (from nodes.csv)
 trips:
-  - {source: 363775666, hospital: 3716332298}
-  - {source: 309593064, hospital: 7148693828}
-  - {source: 305091341, hospital: 2228225821}
+  - name: "Trip 1 · Koramangala North → South-West"
+    source: 363775666
+    hospital: 3716332298
+  - name: "Trip 2 · Koramangala East → West"
+    source: 309593064
+    hospital: 7148693828
+  - name: "Trip 3 · Koramangala South-East → North"
+    source: 305091341
+    hospital: 2228225821

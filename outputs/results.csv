@@ -1,0 +1,25 @@
+trip,source,hospital,scenario,mode,route_cost_s,segments,avg_journey_time_s,avg_wait_time_s,avg_priority_time_s,avg_red_stops,runs
+Trip 1 · Koramangala North → South-West,363775666,3716332298,midday_normal,normal,249.49,36,274.89,25.39,0.0,1.1,30
+Trip 1 · Koramangala North → South-West,363775666,3716332298,midday_normal,priority,249.49,36,254.03,0.0,4.53,0,30
+Trip 1 · Koramangala North → South-West,363775666,3716332298,morning_peak,normal,270.9,36,294.28,23.38,0.0,1.07,30
+Trip 1 · Koramangala North → South-West,363775666,3716332298,morning_peak,priority,270.9,36,275.67,0.0,4.77,0,30
+Trip 1 · Koramangala North → South-West,363775666,3716332298,evening_peak,normal,275.47,36,300.79,25.3,0.0,1.13,30
+Trip 1 · Koramangala North → South-West,363775666,3716332298,evening_peak,priority,275.47,36,280.6,0.0,5.1,0,30
+Trip 1 · Koramangala North → South-West,363775666,3716332298,evening_peak_accident,normal,290.88,38,352.05,61.17,0.0,2.33,30
+Trip 1 · Koramangala North → South-West,363775666,3716332298,evening_peak_accident,priority,290.88,38,299.47,0.0,8.57,0,30
+Trip 2 · Koramangala East → West,309593064,7148693828,midday_normal,normal,194.7,24,234.51,39.81,0.0,1.6,30
+Trip 2 · Koramangala East → West,309593064,7148693828,midday_normal,priority,194.7,24,202.0,0.0,7.3,0,30
+Trip 2 · Koramangala East → West,309593064,7148693828,morning_peak,normal,210.81,24,249.33,38.53,0.0,1.6,30
+Trip 2 · Koramangala East → West,309593064,7148693828,morning_peak,priority,210.81,24,217.98,0.0,7.18,0,30
+Trip 2 · Koramangala East → West,309593064,7148693828,evening_peak,normal,214.78,24,253.08,38.3,0.0,1.6,30
+Trip 2 · Koramangala East → West,309593064,7148693828,evening_peak,priority,214.78,24,222.15,0.0,7.35,0,30
+Trip 2 · Koramangala East → West,309593064,7148693828,evening_peak_accident,normal,257.06,34,295.36,38.3,0.0,1.6,30
+Trip 2 · Koramangala East → West,309593064,7148693828,evening_peak_accident,priority,257.06,34,264.45,0.0,7.35,0,30
+Trip 3 · Koramangala South-East → North,305091341,2228225821,midday_normal,normal,249.09,40,291.29,42.19,0.0,1.67,30
+Trip 3 · Koramangala South-East → North,305091341,2228225821,midday_normal,priority,249.09,40,256.82,0.0,7.72,0,30
+Trip 3 · Koramangala South-East → North,305091341,2228225821,morning_peak,normal,266.59,40,305.46,38.87,0.0,1.6,30
+Trip 3 · Koramangala South-East → North,305091341,2228225821,morning_peak,priority,266.59,40,274.08,0.0,7.48,0,30
+Trip 3 · Koramangala South-East → North,305091341,2228225821,evening_peak,normal,272.69,40,309.19,36.49,0.0,1.57,30
+Trip 3 · Koramangala South-East → North,305091341,2228225821,evening_peak,priority,272.69,40,280.12,0.0,7.42,0,30
+Trip 3 · Koramangala South-East → North,305091341,2228225821,evening_peak_accident,normal,309.05,44,333.92,24.89,0.0,0.97,30
+Trip 3 · Koramangala South-East → North,305091341,2228225821,evening_peak_accident,priority,309.05,44,313.48,0.0,4.47,0,30
