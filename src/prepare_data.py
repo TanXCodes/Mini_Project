@@ -1,5 +1,6 @@
 """Owner: Tamanna. Merge nodes/edges/traffic, build features, split by day."""
 
+import numpy as np
 import pandas as pd
 
 
@@ -63,8 +64,8 @@ def build_dataset():
         (df["from_has_signal"] == 1)
         | (df["to_has_signal"] == 1)
     ).astype(int)
-    # Volume-to-capacity ratio
-    df["vc_ratio"] = df["volume"] / df["capacity"]
+    # Volume-to-capacity ratio (guarded against zero capacity)
+    df["vc_ratio"] = np.where(df["capacity"] > 0, df["volume"] / df["capacity"], 0.0)
 
     # Handle missing speed limits using road-class median
     df["maxspeed"] = df["maxspeed"].fillna(

@@ -1,5 +1,7 @@
 """Tests for ML delay prediction."""
 
+import pytest
+
 from src.predict import predict_delay, delay_fn
 
 
@@ -64,3 +66,30 @@ def test_accident_delay_is_higher_than_normal():
     accident_delay = delay_fn(segment, accident)
 
     assert accident_delay >= normal_delay
+
+
+def test_localized_incident_model_keeps_unaffected_unchanged():
+    affected_seg = "12451306645_3399067454_0"
+    unaffected_seg = "17327139_443224605_0"
+
+    base = {
+        "time_slot": "evening_peak",
+        "accident": False,
+        "affected_segments": [],
+    }
+    localized = {
+        "time_slot": "evening_peak",
+        "accident": True,
+        "affected_segments": [affected_seg],
+        "localized_incident_model": True,
+    }
+
+    assert delay_fn(unaffected_seg, localized) == pytest.approx(delay_fn(unaffected_seg, base))
+    assert delay_fn(affected_seg, localized) > delay_fn(affected_seg, base) * 2.0
+
+
+def test_predict_delay_empty_dataframe_raises():
+    import pandas as pd
+
+    with pytest.raises(ValueError, match="at least one row"):
+        predict_delay(pd.DataFrame())

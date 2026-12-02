@@ -80,8 +80,6 @@ The ML model uses traffic, road, node, signal, and engineered features.
 
 Important features include:
 
-\- day
-
 \- time\_slot
 
 \- free\_flow\_speed\_kmph
@@ -91,10 +89,6 @@ Important features include:
 \- capacity
 
 \- incident\_flag
-
-\- from\_node
-
-\- to\_node
 
 \- road\_class
 
@@ -202,11 +196,11 @@ Results:
 
 Metric	Linear Regression
 
-MAE	0.009169
+MAE	0.005138
 
-RMSE	0.026290
+RMSE	0.017152
 
-R²	0.001337
+R²	0.574936
 
 
 
@@ -224,15 +218,39 @@ Metric	Random Forest
 
 MAE	0.000850
 
-RMSE	0.007896
+RMSE	0.008018
 
-R²	0.909910
+R²	0.907101
+
+4-Day CV R²	0.912842
 
 
 
 
 
-Random Forest performed substantially better than the Linear Regression baseline.
+HistGradientBoosting
+
+A HistGradientBoostingRegressor model was also evaluated for comparison.
+
+
+
+Results:
+
+Metric	HistGradientBoosting
+
+MAE	0.001006
+
+RMSE	0.008171
+
+R²	0.903541
+
+4-Day CV R²	0.907332
+
+
+
+
+
+Random Forest performed best overall on Day-5 RMSE and 4-Day CV R².
 
 7\. Model Selection
 
@@ -244,9 +262,9 @@ It achieved:
 
 MAE = 0.000850
 
-RMSE = 0.007896
+RMSE = 0.008018
 
-R² = 0.909910
+R² = 0.907101
 
 
 
@@ -263,6 +281,8 @@ The following outputs were generated:
 outputs/model\_metrics.csv
 
 outputs/actual\_vs\_predicted.png
+
+outputs/residuals.png
 
 outputs/feature\_importance.csv
 
@@ -356,11 +376,11 @@ python -m pytest -q tests
 
 Result:
 
-8 passed
+46 passed
 
 
 
-The ML prediction and routing integration tests passed successfully.
+The full ML, routing, and signal simulation test suite passed successfully.
 
 13\. Summary
 
