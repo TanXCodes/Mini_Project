@@ -1151,13 +1151,7 @@ def build_race_playback_html(timeline):
     70% {{ box-shadow: 0 0 0 10px rgba(27, 94, 63, 0); }}
     100% {{ box-shadow: 0 0 0 0 rgba(27, 94, 63, 0); }}
   }}
-  @keyframes red-stop-pulse {{
-    0% {{ box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.55); }}
-    70% {{ box-shadow: 0 0 0 12px rgba(220, 38, 38, 0); }}
-    100% {{ box-shadow: 0 0 0 0 rgba(220, 38, 38, 0); }}
-  }}
   .prio-badge {{ animation: prio-pulse 1.6s infinite; }}
-  .stop-badge {{ animation: red-stop-pulse 0.9s infinite; }}
 </style>
 </head>
 <body>
@@ -1165,10 +1159,9 @@ def build_race_playback_html(timeline):
     <div class="controls">
       <button id="btn-play" class="primary">Play</button>
       <button id="btn-reset">Restart</button>
-      <button class="speed-btn" data-speed="2">2x</button>
-      <button class="speed-btn" data-speed="5">5x</button>
-      <button class="speed-btn active-speed" data-speed="10">10x</button>
-      <button class="speed-btn" data-speed="20">20x</button>
+      <button class="speed-btn" data-speed="1">1x</button>
+      <button class="speed-btn active-speed" data-speed="5">5x</button>
+      <button class="speed-btn" data-speed="10">10x</button>
       <span class="pill pill-scen" id="scen-badge"></span>
     </div>
     <div class="telemetry">
@@ -1250,8 +1243,8 @@ if (typeof L === "undefined") {{
   const makePin = (bg, label, extraClass, anchorY) => L.divIcon({{
     html: '<div class="' + (extraClass || "") + '" style="background:' + bg + ';color:#fff;padding:3px 8px;border-radius:999px;border:2px solid #fff;font-size:11px;font-weight:700;white-space:nowrap;display:inline-flex;align-items:center;gap:4px;box-shadow:0 2px 6px rgba(15,23,42,0.35);">' + label + '</div>',
     className: "",
-    iconSize: [110, 26],
-    iconAnchor: [55, anchorY]
+    iconSize: [92, 26],
+    iconAnchor: [46, anchorY]
   }});
 
   L.marker(DATA.coords[0], {{
@@ -1275,35 +1268,24 @@ if (typeof L === "undefined") {{
   }}).bindTooltip("Hospital Destination").addTo(map);
 
   const sigMarkers = DATA.signals.map(s => {{
-    const halo = L.circleMarker([s.lat, s.lon], {{
-      radius: 0, color: "#EF4444", weight: 2, fillColor: "#FCA5A5", fillOpacity: 0.45, opacity: 0
-    }}).addTo(map);
     const m = L.circleMarker([s.lat, s.lon], {{
       radius: 7, color: "#FFFFFF", weight: 2, fillColor: "#64748B", fillOpacity: 0.95
     }}).addTo(map);
     m.bindTooltip("Signal " + s.id + " (Normal wait: " + s.norm_wait + "s)");
-    return {{ info: s, marker: m, halo: halo }};
+    return {{ info: s, marker: m }};
   }});
 
-  const normMarker = L.marker(DATA.coords[0], {{ icon: makePin("#475569", "🚑 Normal", "", -10), zIndexOffset: 400 }}).addTo(map);
-  const prioMarker = L.marker(DATA.coords[0], {{ icon: makePin("#1B5E3F", "🚑 Priority", "prio-badge", 34), zIndexOffset: 600 }}).addTo(map);
+  const normMarker = L.marker(DATA.coords[0], {{ icon: makePin("#475569", "🚑 Normal", "", 2), zIndexOffset: 400 }}).addTo(map);
+  const prioMarker = L.marker(DATA.coords[0], {{ icon: makePin("#1B5E3F", "🚑 Priority", "prio-badge", 24), zIndexOffset: 600 }}).addTo(map);
 
   function samplePosition(steps, t) {{
-    if (t <= 0) return {{ lat: steps[0].lat, lon: steps[0].lon, state: "Starting", waiting: false, rem: 0 }};
+    if (t <= 0) return {{ lat: steps[0].lat, lon: steps[0].lon, state: "Starting" }};
     const last = steps[steps.length - 1];
-    if (t >= last.t_dep) return {{ lat: last.lat, lon: last.lon, state: "Arrived (" + last.t_dep + "s)", waiting: false, rem: 0 }};
+    if (t >= last.t_dep) return {{ lat: last.lat, lon: last.lon, state: "Arrived (" + last.t_dep + "s)" }};
     for (let i = 0; i < steps.length; i++) {{
       const cur = steps[i];
       if (t >= cur.t_arr && t <= cur.t_dep) {{
-        const rem = Math.max(0, cur.t_dep - t);
-        const isWaiting = cur.wait > 0;
-        return {{
-          lat: cur.lat,
-          lon: cur.lon,
-          state: isWaiting ? "Red Stop (" + rem.toFixed(0) + "s left)" : "Crossing",
-          waiting: isWaiting,
-          rem: rem
-        }};
+        return {{ lat: cur.lat, lon: cur.lon, state: cur.wait > 0 ? "Waiting at Signal" : "Crossing" }};
       }}
       if (i + 1 < steps.length) {{
         const nxt = steps[i + 1];
@@ -1312,18 +1294,16 @@ if (typeof L === "undefined") {{
           return {{
             lat: cur.lat + (nxt.lat - cur.lat) * frac,
             lon: cur.lon + (nxt.lon - cur.lon) * frac,
-            state: "En Route",
-            waiting: false,
-            rem: 0
+            state: "En Route"
           }};
         }}
       }}
     }}
-    return {{ lat: last.lat, lon: last.lon, state: "Arrived", waiting: false, rem: 0 }};
+    return {{ lat: last.lat, lon: last.lon, state: "Arrived" }};
   }}
 
   let simT = 0;
-  let speed = 10;
+  let speed = 5;
   let playing = false;
   let lastFrame = null;
 
@@ -1333,44 +1313,18 @@ if (typeof L === "undefined") {{
     const n = samplePosition(DATA.normal_steps, simT);
     prioMarker.setLatLng([p.lat, p.lon]);
     normMarker.setLatLng([n.lat, n.lon]);
-    const normEl = normMarker.getElement();
-    if (normEl && normEl.firstElementChild) {{
-      const badge = normEl.firstElementChild;
-      if (n.waiting) {{
-        badge.style.background = "#DC2626";
-        badge.classList.add("stop-badge");
-        badge.textContent = "🛑 Wait " + Math.ceil(n.rem) + "s";
-      }} else {{
-        badge.style.background = "#475569";
-        badge.classList.remove("stop-badge");
-        badge.textContent = "🚑 Normal";
-      }}
-    }}
 
-    const pulseRadius = 18 + 4 * Math.abs(Math.sin(simT * 2.5));
-    sigMarkers.forEach(({{ info, marker, halo }}) => {{
-      const isNormRed = info.norm_wait > 0 && simT >= info.norm_arr && simT < info.norm_dep;
-      const isPrioTrans = simT >= info.prio_arr && simT < info.prio_green;
-      const isPrioGreen = simT >= info.prio_green && simT <= info.prio_end;
-
-      if (isNormRed) {{
-        marker.setStyle({{ fillColor: "#DC2626", color: "#FFFFFF", radius: 13 }});
-        halo.setStyle({{ radius: pulseRadius, opacity: 0.9, fillOpacity: 0.38 }});
-      }} else if (isPrioTrans) {{
-        marker.setStyle({{ fillColor: "#B45309", color: "#FFFFFF", radius: 10 }});
-        halo.setStyle({{ radius: 0, opacity: 0, fillOpacity: 0 }});
-      }} else if (isPrioGreen) {{
-        marker.setStyle({{ fillColor: "#1B5E3F", color: "#FFFFFF", radius: 11 }});
-        halo.setStyle({{ radius: 0, opacity: 0, fillOpacity: 0 }});
-      }} else {{
-        marker.setStyle({{ fillColor: "#64748B", color: "#FFFFFF", radius: 7 }});
-        halo.setStyle({{ radius: 0, opacity: 0, fillOpacity: 0 }});
-      }}
+    sigMarkers.forEach(({{ info, marker }}) => {{
+      let fill = "#64748B";
+      if (simT >= info.prio_arr && simT < info.prio_green) fill = "#B45309";
+      else if (simT >= info.prio_green && simT <= info.prio_end) fill = "#1B5E3F";
+      else if (info.norm_wait > 0 && simT >= info.norm_arr && simT < info.norm_dep) fill = "#B91C1C";
+      marker.setStyle({{ fillColor: fill }});
     }});
 
     document.getElementById("clock-readout").textContent = "t = " + simT.toFixed(1) + " s (Seed #" + DATA.seed + ")";
     document.getElementById("prio-status").textContent = "🚑 Priority: " + p.state;
-    document.getElementById("norm-status").textContent = (n.waiting ? "🛑 Normal: " : "🚑 Normal: ") + n.state;
+    document.getElementById("norm-status").textContent = "🚑 Normal: " + n.state;
     document.getElementById("scrubber").value = simT.toFixed(1);
   }}
 
