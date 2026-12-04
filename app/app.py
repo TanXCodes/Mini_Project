@@ -663,6 +663,11 @@ def _segment_color(delay_s):
     return PRIMARY_GREEN
 
 
+def _create_base_map(center, zoom_start=14):
+    """Create a reliable OpenStreetMap Folium basemap with scale control."""
+    return folium.Map(location=center, zoom_start=zoom_start, tiles="OpenStreetMap", control_scale=True)
+
+
 def create_overview_map(selected_corridor="All Corridors"):
     """Clean overview map showing all 3 corridors (numbered badges) or a single focused corridor."""
     all_coords = []
@@ -684,11 +689,11 @@ def create_overview_map(selected_corridor="All Corridors"):
         sum(p[1] for p in all_coords) / len(all_coords),
     )
 
-    map_obj = folium.Map(location=center, zoom_start=14, tiles="OpenStreetMap", control_scale=True)
+    map_obj = _create_base_map(center, zoom_start=14)
 
     corridor_group = folium.FeatureGroup(name="Emergency Corridors", show=True)
     for idx, trip_name, route, coords, color in routes_to_draw:
-        folium.PolyLine(coords, color="#FFFFFF", weight=8, opacity=0.88).add_to(corridor_group)
+        folium.PolyLine(coords, color="#FFFFFF", weight=8, opacity=0.92).add_to(corridor_group)
         folium.PolyLine(
             coords,
             color=color,
@@ -698,36 +703,38 @@ def create_overview_map(selected_corridor="All Corridors"):
         ).add_to(corridor_group)
 
         src_html = (
-            f'<div style="background:{PRIMARY_GREEN};color:#fff;width:30px;height:30px;border:2px solid #fff;'
+            f'<div style="background:{PRIMARY_GREEN};color:#fff;width:32px;height:32px;border:2px solid #fff;'
             'border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:16px;'
             'box-shadow:0 2px 6px rgba(15,23,42,0.35);">🚑</div>'
             if focused else
-            f'<div style="background:{color};color:#fff;width:22px;height:22px;border:2px solid #fff;'
-            'border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;'
-            f'font-weight:700;box-shadow:0 1px 4px rgba(15,23,42,0.35);">{idx}</div>'
+            f'<div style="background:{color};color:#fff;padding:2px 7px;height:22px;border:2px solid #fff;'
+            'border-radius:999px;display:inline-flex;align-items:center;justify-content:center;gap:3px;'
+            f'font-size:11px;font-weight:700;white-space:nowrap;box-shadow:0 1px 4px rgba(15,23,42,0.35);">🚑 {idx}</div>'
         )
         dst_html = (
-            f'<div style="background:{CRIMSON_ALERT};color:#fff;width:30px;height:30px;border:2px solid #fff;'
+            f'<div style="background:{CRIMSON_ALERT};color:#fff;width:32px;height:32px;border:2px solid #fff;'
             'border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:16px;'
             'box-shadow:0 2px 6px rgba(15,23,42,0.35);">🏥</div>'
             if focused else
-            f'<div style="background:{CRIMSON_ALERT};color:#fff;width:22px;height:22px;border:2px solid #fff;'
-            'border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:10px;'
-            f'font-weight:700;box-shadow:0 1px 4px rgba(15,23,42,0.35);">H{idx}</div>'
+            f'<div style="background:{CRIMSON_ALERT};color:#fff;padding:2px 7px;height:22px;border:2px solid #fff;'
+            'border-radius:999px;display:inline-flex;align-items:center;justify-content:center;gap:3px;'
+            f'font-size:10px;font-weight:700;white-space:nowrap;box-shadow:0 1px 4px rgba(15,23,42,0.35);">🏥 H{idx}</div>'
         )
-        src_size = (30, 30) if focused else (22, 22)
-        src_anchor = (15, 15) if focused else (11, 11)
+        src_size = (32, 32) if focused else (46, 22)
+        src_anchor = (16, 16) if focused else (23, 11)
+        dst_size = (32, 32) if focused else (50, 22)
+        dst_anchor = (16, 16) if focused else (25, 11)
 
         folium.Marker(
             coords[0],
-            tooltip=f"Start ({trip_name})",
+            tooltip=f"Ambulance Start ({trip_name})",
             icon=folium.DivIcon(html=src_html, icon_size=src_size, icon_anchor=src_anchor),
         ).add_to(corridor_group)
 
         folium.Marker(
             coords[-1],
-            tooltip=f"Hospital ({trip_name})",
-            icon=folium.DivIcon(html=dst_html, icon_size=src_size, icon_anchor=src_anchor),
+            tooltip=f"Hospital Destination ({trip_name})",
+            icon=folium.DivIcon(html=dst_html, icon_size=dst_size, icon_anchor=dst_anchor),
         ).add_to(corridor_group)
     corridor_group.add_to(map_obj)
 
@@ -802,7 +809,7 @@ def create_corridor_map(
         sum(p[1] for p in all_coords) / len(all_coords),
     )
 
-    map_obj = folium.Map(location=center, zoom_start=14, tiles="OpenStreetMap", control_scale=True)
+    map_obj = _create_base_map(center, zoom_start=14)
 
     # 1. Draw Alternative 2 & 3 FIRST (visible by default) underneath Recommended.
     for idx, item in enumerate(evaluated_routes[1:]):
@@ -971,11 +978,59 @@ def create_corridor_map(
     return map_obj
 
 
-def build_race_timeline(route, runs, seed):
-    """Build synchronized node-arrival/departure timelines for Normal vs Priority playback."""
+def build_race_timeline(
+    route,
+    runs,
+    seed,
+    eval_scenario=None,
+    scenario_delays=None,
+    baseline_route=None,
+    use_ml=True,
+    scenario_label="",
+):
+    """Build synchronized node-arrival/departure timelines + scenario overlays for playback."""
     path = route["path"]
     seg_times = route["segment_times_s"]
     coords = [[float(G.nodes[n]["lat"]), float(G.nodes[n]["lon"])] for n in path]
+    delays_map = scenario_delays or {}
+
+    segments_payload = []
+    for a, b in zip(path, path[1:]):
+        seg_id = str(G[a][b]["segment_id"])
+        delay_s = float(delays_map.get(seg_id, 0.0))
+        segments_payload.append({
+            "coords": [
+                [float(G.nodes[a]["lat"]), float(G.nodes[a]["lon"])],
+                [float(G.nodes[b]["lat"]), float(G.nodes[b]["lon"])],
+            ],
+            "color": _segment_color(delay_s) if delays_map else PRIMARY_GREEN,
+            "delay_s": round(delay_s, 1),
+        })
+
+    baseline_coords = []
+    if use_ml and baseline_route and baseline_route["path"] != path:
+        baseline_coords = [
+            [float(G.nodes[n]["lat"]), float(G.nodes[n]["lon"])]
+            for n in baseline_route["path"]
+        ]
+
+    accidents_payload = []
+    affected_ids = {str(s) for s in (eval_scenario or {}).get("affected_segments", [])}
+    if (eval_scenario or {}).get("accident") and affected_ids:
+        seen_acc = set()
+        for u, v, edge in G.edges(data=True):
+            seg_id = str(edge.get("segment_id"))
+            if seg_id not in affected_ids or seg_id in seen_acc:
+                continue
+            seen_acc.add(seg_id)
+            p1 = [float(G.nodes[u]["lat"]), float(G.nodes[u]["lon"])]
+            p2 = [float(G.nodes[v]["lat"]), float(G.nodes[v]["lon"])]
+            accidents_payload.append({
+                "id": seg_id,
+                "coords": [p1, p2],
+                "mid": [round((p1[0] + p2[0]) / 2.0, 6), round((p1[1] + p2[1]) / 2.0, 6)],
+                "delay_s": round(float(delays_map.get(seg_id, 0.0)), 1),
+            })
 
     normal_waits = {}
     for ev in runs["normal"][seed]["events"]:
@@ -1034,7 +1089,11 @@ def build_race_timeline(route, runs, seed):
 
     return {
         "seed": seed,
+        "scenario_label": scenario_label,
         "coords": coords,
+        "segments": segments_payload,
+        "baseline_coords": baseline_coords,
+        "accidents": accidents_payload,
         "normal_steps": norm_steps,
         "priority_steps": prio_steps,
         "normal_total": norm_total,
@@ -1071,16 +1130,28 @@ def build_race_playback_html(timeline):
   button.primary:hover {{ background: #144830; border-color: #144830; }}
   button.active-speed {{ background: #ECFDF5; color: #1B5E3F; border-color: #1B5E3F; }}
   .telemetry {{
-    display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
     font-size: 12px; font-variant-numeric: tabular-nums;
   }}
   .clock {{ font-weight: 700; font-size: 13px; color: #0F172A; }}
   .pill {{ padding: 3px 8px; border-radius: 999px; font-weight: 600; font-size: 11px; }}
   .pill-prio {{ background: #ECFDF5; color: #144830; border: 1px solid #B7DFCA; }}
   .pill-norm {{ background: #F1F5F9; color: #334155; border: 1px solid #CBD5E1; }}
-  #race-map {{ width: 100%; height: 420px; border: 1px solid #E2E8F0; border-radius: 8px; }}
+  .pill-scen {{ background: #EFF6FF; color: #1D4ED8; border: 1px solid #BFDBFE; }}
+  #race-map {{ width: 100%; height: 405px; border: 1px solid #E2E8F0; border-radius: 8px; }}
+  #race-map .leaflet-tile-pane {{ filter: saturate(0.65) brightness(1.04) contrast(0.92); }}
   .scrubber {{ width: 100%; margin-top: 8px; accent-color: #1B5E3F; cursor: pointer; }}
+  .race-legend {{
+    display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+    margin-top: 6px; font-size: 11.5px; color: #475569;
+  }}
   .offline-msg {{ padding: 20px; text-align: center; color: #64748B; font-size: 13px; }}
+  @keyframes prio-pulse {{
+    0% {{ box-shadow: 0 0 0 0 rgba(27, 94, 63, 0.45); }}
+    70% {{ box-shadow: 0 0 0 10px rgba(27, 94, 63, 0); }}
+    100% {{ box-shadow: 0 0 0 0 rgba(27, 94, 63, 0); }}
+  }}
+  .prio-badge {{ animation: prio-pulse 1.6s infinite; }}
 </style>
 </head>
 <body>
@@ -1091,20 +1162,33 @@ def build_race_playback_html(timeline):
       <button class="speed-btn" data-speed="1">1x</button>
       <button class="speed-btn active-speed" data-speed="5">5x</button>
       <button class="speed-btn" data-speed="10">10x</button>
+      <span class="pill pill-scen" id="scen-badge"></span>
     </div>
     <div class="telemetry">
       <span class="clock" id="clock-readout">t = 0.0 s</span>
-      <span class="pill pill-prio" id="prio-status">Priority: Ready</span>
-      <span class="pill pill-norm" id="norm-status">Normal: Ready</span>
+      <span class="pill pill-prio" id="prio-status">🚑 Priority: Ready</span>
+      <span class="pill pill-norm" id="norm-status">🚑 Normal: Ready</span>
     </div>
   </div>
   <div id="race-map"></div>
   <input type="range" id="scrubber" class="scrubber" min="0" max="100" step="0.2" value="0" />
+  <div class="race-legend">
+    <span><b style="color:#1B5E3F;">━━</b> Clear</span>
+    <span><b style="color:#B45309;">━━</b> Moderate</span>
+    <span><b style="color:#B91C1C;">━━</b> Heavy / Accident</span>
+    <span>📍 Start</span>
+    <span>🏥 Hospital</span>
+    <span><b style="color:#B91C1C;">●</b> Red Stop</span>
+    <span><b style="color:#B45309;">●</b> Preempt</span>
+    <span><b style="color:#1B5E3F;">●</b> Green Wave</span>
+  </div>
 
 <script>
 const DATA = {data_json};
 const maxT = Math.max(DATA.normal_total, DATA.priority_total, 1);
 document.getElementById("scrubber").max = maxT.toFixed(1);
+const scenEl = document.getElementById("scen-badge");
+if (DATA.scenario_label) {{ scenEl.textContent = DATA.scenario_label; }} else {{ scenEl.style.display = "none"; }}
 
 if (typeof L === "undefined") {{
   document.getElementById("race-map").innerHTML =
@@ -1112,21 +1196,76 @@ if (typeof L === "undefined") {{
 }} else {{
   const map = L.map("race-map", {{ zoomControl: true }});
   L.tileLayer("https://{{s}}.tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png", {{
-    attribution: "&copy; OpenStreetMap contributors"
+    attribution: "&copy; OpenStreetMap contributors",
+    maxZoom: 19
   }}).addTo(map);
 
-  const poly = L.polyline(DATA.coords, {{ color: "#1B5E3F", weight: 5, opacity: 0.85 }}).addTo(map);
-  map.fitBounds(poly.getBounds(), {{ padding: [28, 28] }});
+  const boundsPts = [...DATA.coords];
 
-  const makePin = (bg, label) => L.divIcon({{
-    html: '<div style="background:' + bg + ';color:#fff;padding:2px 7px;border-radius:999px;border:2px solid #fff;font-size:11px;font-weight:700;white-space:nowrap;box-shadow:0 1px 4px rgba(15,23,42,0.35);">' + label + '</div>',
+  if (DATA.baseline_coords && DATA.baseline_coords.length > 1) {{
+    L.polyline(DATA.baseline_coords, {{
+      color: "#334155", weight: 4, opacity: 0.78, dashArray: "7, 7"
+    }}).bindTooltip("Free-Flow Path (ML OFF)").addTo(map);
+    boundsPts.push(...DATA.baseline_coords);
+  }}
+
+  L.polyline(DATA.coords, {{ color: "#FFFFFF", weight: 9, opacity: 0.9 }}).addTo(map);
+  if (DATA.segments && DATA.segments.length > 0) {{
+    DATA.segments.forEach(seg => {{
+      L.polyline(seg.coords, {{ color: seg.color, weight: 5, opacity: 0.95 }})
+        .bindTooltip("Segment Delay: +" + seg.delay_s + "s")
+        .addTo(map);
+    }});
+  }} else {{
+    L.polyline(DATA.coords, {{ color: "#1B5E3F", weight: 5, opacity: 0.9 }}).addTo(map);
+  }}
+
+  if (DATA.accidents && DATA.accidents.length > 0) {{
+    DATA.accidents.forEach(acc => {{
+      L.polyline(acc.coords, {{
+        color: "#B91C1C", weight: 7, opacity: 0.9, dashArray: "7, 5"
+      }}).addTo(map);
+      L.marker(acc.mid, {{
+        icon: L.divIcon({{
+          html: '<div style="background:#B91C1C;color:#fff;width:24px;height:24px;border-radius:50%;border:2px solid #fff;display:flex;align-items:center;justify-content:center;font-size:12px;box-shadow:0 1px 4px rgba(15,23,42,0.35);">⚠️</div>',
+          className: "",
+          iconSize: [24, 24],
+          iconAnchor: [12, 12]
+        }}),
+        zIndexOffset: 300
+      }}).bindTooltip("Accident Road " + acc.id + " (+" + acc.delay_s + "s)").addTo(map);
+      boundsPts.push(...acc.coords);
+    }});
+  }}
+
+  map.fitBounds(L.latLngBounds(boundsPts), {{ padding: [28, 28] }});
+
+  const makePin = (bg, label, extraClass, anchorY) => L.divIcon({{
+    html: '<div class="' + (extraClass || "") + '" style="background:' + bg + ';color:#fff;padding:3px 8px;border-radius:999px;border:2px solid #fff;font-size:11px;font-weight:700;white-space:nowrap;display:inline-flex;align-items:center;gap:4px;box-shadow:0 2px 6px rgba(15,23,42,0.35);">' + label + '</div>',
     className: "",
-    iconSize: [72, 24],
-    iconAnchor: [36, 12]
+    iconSize: [92, 26],
+    iconAnchor: [46, anchorY]
   }});
 
-  L.circleMarker(DATA.coords[0], {{ radius: 6, color: "#fff", weight: 2, fillColor: "#1B5E3F", fillOpacity: 1 }}).addTo(map);
-  L.circleMarker(DATA.coords[DATA.coords.length - 1], {{ radius: 7, color: "#fff", weight: 2, fillColor: "#B91C1C", fillOpacity: 1 }}).addTo(map);
+  L.marker(DATA.coords[0], {{
+    icon: L.divIcon({{
+      html: '<div style="background:#0F172A;color:#fff;width:28px;height:28px;border-radius:50%;border:2px solid #fff;display:flex;align-items:center;justify-content:center;font-size:14px;box-shadow:0 2px 6px rgba(15,23,42,0.35);">📍</div>',
+      className: "",
+      iconSize: [28, 28],
+      iconAnchor: [14, 14]
+    }}),
+    zIndexOffset: 250
+  }}).bindTooltip("Ambulance Start").addTo(map);
+
+  L.marker(DATA.coords[DATA.coords.length - 1], {{
+    icon: L.divIcon({{
+      html: '<div style="background:#B91C1C;color:#fff;width:32px;height:32px;border-radius:50%;border:2.5px solid #fff;display:flex;align-items:center;justify-content:center;font-size:16px;box-shadow:0 2px 6px rgba(15,23,42,0.35);">🏥</div>',
+      className: "",
+      iconSize: [32, 32],
+      iconAnchor: [16, 16]
+    }}),
+    zIndexOffset: 500
+  }}).bindTooltip("Hospital Destination").addTo(map);
 
   const sigMarkers = DATA.signals.map(s => {{
     const m = L.circleMarker([s.lat, s.lon], {{
@@ -1136,8 +1275,8 @@ if (typeof L === "undefined") {{
     return {{ info: s, marker: m }};
   }});
 
-  const normMarker = L.marker(DATA.coords[0], {{ icon: makePin("#475569", "Normal"), zIndexOffset: 400 }}).addTo(map);
-  const prioMarker = L.marker(DATA.coords[0], {{ icon: makePin("#1B5E3F", "Priority"), zIndexOffset: 600 }}).addTo(map);
+  const normMarker = L.marker(DATA.coords[0], {{ icon: makePin("#475569", "🚑 Normal", "", 2), zIndexOffset: 400 }}).addTo(map);
+  const prioMarker = L.marker(DATA.coords[0], {{ icon: makePin("#1B5E3F", "🚑 Priority", "prio-badge", 24), zIndexOffset: 600 }}).addTo(map);
 
   function samplePosition(steps, t) {{
     if (t <= 0) return {{ lat: steps[0].lat, lon: steps[0].lon, state: "Starting" }};
@@ -1184,8 +1323,8 @@ if (typeof L === "undefined") {{
     }});
 
     document.getElementById("clock-readout").textContent = "t = " + simT.toFixed(1) + " s (Seed #" + DATA.seed + ")";
-    document.getElementById("prio-status").textContent = "Priority: " + p.state;
-    document.getElementById("norm-status").textContent = "Normal: " + n.state;
+    document.getElementById("prio-status").textContent = "🚑 Priority: " + p.state;
+    document.getElementById("norm-status").textContent = "🚑 Normal: " + n.state;
     document.getElementById("scrubber").value = simT.toFixed(1);
   }}
 
@@ -1381,9 +1520,9 @@ def render_overview_page():
             )
             ov_legend = (
                 f'<div class="legend-bar">'
-                f'<span class="legend-item"><b style="color:{PRIMARY_GREEN};">━━</b> Trip 1 (1→H1)</span>'
-                f'<span class="legend-item"><b style="color:{COBALT_ALT};">━━</b> Trip 2 (2→H2)</span>'
-                f'<span class="legend-item"><b style="color:{AMBER_WARN};">━━</b> Trip 3 (3→H3)</span>'
+                f'<span class="legend-item"><b style="color:{PRIMARY_GREEN};">━━</b> 🚑1 → 🏥H1</span>'
+                f'<span class="legend-item"><b style="color:{COBALT_ALT};">━━</b> 🚑2 → 🏥H2</span>'
+                f'<span class="legend-item"><b style="color:{AMBER_WARN};">━━</b> 🚑3 → 🏥H3</span>'
                 f'<span class="legend-item"><b style="color:{AMBER_WARN};">●</b> OSM Signal</span>'
                 f'<span class="legend-item"><b style="color:{COBALT_ALT};">●</b> Sim Signal</span>'
                 f'<span class="legend-item"><b style="color:{CRIMSON_ALERT};">╌╌</b> Accident Road</span>'
@@ -1524,12 +1663,22 @@ def render_simulation_results(payload):
 
             with tab_race:
                 rep_seed = pick_representative_seed(runs)
+                scen_badge = f"{format_scenario_label(eval_scenario['name'])} · ML {'ON' if use_ml else 'OFF'}"
                 st.caption(
-                    f"Side-by-side replay on Seed #{rep_seed}: Priority (green) vs Normal (slate). "
-                    "Signals turn Red (normal stop), Amber (preemption transition), and Green (priority wave)."
+                    f"Side-by-side replay on Seed #{rep_seed}: 🚑 Priority (green) vs 🚑 Normal (slate), "
+                    "segment congestion colors, 🏥 Hospital destination, and live Red/Amber/Green signal states."
                 )
-                timeline = build_race_timeline(recommended, runs, rep_seed)
-                st.iframe(build_race_playback_html(timeline), height=520)
+                timeline = build_race_timeline(
+                    recommended,
+                    runs,
+                    rep_seed,
+                    eval_scenario=eval_scenario,
+                    scenario_delays=scenario_delays,
+                    baseline_route=baseline_actual,
+                    use_ml=use_ml,
+                    scenario_label=scen_badge,
+                )
+                st.iframe(build_race_playback_html(timeline), height=555)
 
     with bento_stats:
         with st.container(border=True):
