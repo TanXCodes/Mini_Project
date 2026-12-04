@@ -1045,6 +1045,11 @@ def build_race_timeline(
         elif ev["state"] == "PRIORITY_GREEN":
             entry["cross"] = float(ev["duration_s"])
 
+    cum_dist = [0.0]
+    for a, b in zip(path, path[1:]):
+        cum_dist.append(cum_dist[-1] + float(G[a][b].get("length_km", 0.0)))
+    total_km = cum_dist[-1] if cum_dist[-1] > 0 else max(1, len(path) - 1)
+
     def trace_steps(is_priority):
         steps = []
         t = 0.0
@@ -1059,12 +1064,14 @@ def build_race_timeline(
                 else:
                     wait = normal_waits.get(node, 0.0)
             t += wait
+            pct = (cum_dist[idx] / cum_dist[-1] * 100.0) if cum_dist[-1] > 0 else (idx / total_km * 100.0)
             steps.append({
                 "lat": coords[idx][0],
                 "lon": coords[idx][1],
                 "t_arr": t_arr,
                 "t_dep": round(t, 2),
                 "wait": round(wait, 1),
+                "pct": round(pct, 2),
             })
         return steps, round(t, 1)
 
@@ -1079,6 +1086,7 @@ def build_race_timeline(
                 "id": str(node),
                 "lat": coords[idx][0],
                 "lon": coords[idx][1],
+                "pct": norm_steps[idx]["pct"],
                 "norm_arr": norm_steps[idx]["t_arr"],
                 "norm_dep": norm_steps[idx]["t_dep"],
                 "norm_wait": norm_steps[idx]["wait"],
@@ -1159,8 +1167,33 @@ def build_race_playback_html(timeline):
     padding: 2px 7px !important; box-shadow: 0 2px 6px rgba(185, 28, 28, 0.35) !important;
   }}
   .red-stop-callout::before {{ border-right-color: #DC2626 !important; }}
-  #race-map {{ width: 100%; height: 355px; border: 1px solid #E2E8F0; border-radius: 8px; }}
-  #race-map .leaflet-tile-pane {{ filter: saturate(0.65) brightness(1.04) contrast(0.92); }}
+  #race-map {{ width: 100%; height: 345px; border: 1px solid #E2E8F0; border-radius: 8px; }}
+  #race-map .leaflet-tile-pane {{ filter: saturate(0.62) brightness(1.04) contrast(0.92); }}
+  .lane-tracker {{
+    background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 8px;
+    padding: 8px 12px; margin-bottom: 8px; display: flex; flex-direction: column; gap: 6px;
+  }}
+  .lane-row {{
+    display: grid; grid-template-columns: 112px 1fr 48px; align-items: center; gap: 8px;
+    font-size: 11px; font-weight: 700;
+  }}
+  .lane-bar {{
+    position: relative; height: 10px; background: #F1F5F9; border-radius: 999px;
+    border: 1px solid #E2E8F0;
+  }}
+  .lane-fill-prio {{ position: absolute; left: 0; top: 0; bottom: 0; background: #1B5E3F; border-radius: 999px; width: 0%; }}
+  .lane-fill-norm {{ position: absolute; left: 0; top: 0; bottom: 0; background: #64748B; border-radius: 999px; width: 0%; }}
+  .lane-fill-norm.stopped {{ background: #DC2626; }}
+  .lane-sig-tick {{
+    position: absolute; top: -3px; width: 4px; height: 14px; border-radius: 2px;
+    background: #CBD5E1; transform: translateX(-50%);
+  }}
+  .lane-sig-tick.has-red {{ background: #FCA5A5; }}
+  .lane-dot {{
+    position: absolute; top: 50%; width: 14px; height: 14px; border-radius: 50%;
+    border: 2px solid #FFFFFF; transform: translate(-50%, -50%);
+    box-shadow: 0 1px 4px rgba(15,23,42,0.35); left: 0%;
+  }}
   .scrubber {{ width: 100%; margin-top: 8px; accent-color: #1B5E3F; cursor: pointer; }}
   .race-legend {{
     display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
@@ -1202,6 +1235,24 @@ def build_race_playback_html(timeline):
     <div class="mode-card" id="mode-card-norm">NORMAL → Fixed Signals</div>
     <div class="mode-card" id="mode-card-prio">PRIORITY → Signal Preemption</div>
   </div>
+  <div class="lane-tracker">
+    <div class="lane-row">
+      <span style="color:#144830;">🚑 Priority</span>
+      <div class="lane-bar" id="bar-prio">
+        <div class="lane-fill-prio" id="fill-prio"></div>
+        <div class="lane-dot" id="dot-prio" style="background:#1B5E3F;"></div>
+      </div>
+      <span id="pct-prio" style="text-align:right;color:#144830;">0%</span>
+    </div>
+    <div class="lane-row">
+      <span style="color:#334155;">🚑 Normal</span>
+      <div class="lane-bar" id="bar-norm">
+        <div class="lane-fill-norm" id="fill-norm"></div>
+        <div class="lane-dot" id="dot-norm" style="background:#475569;"></div>
+      </div>
+      <span id="pct-norm" style="text-align:right;color:#334155;">0%</span>
+    </div>
+  </div>
   <div id="race-map"></div>
   <input type="range" id="scrubber" class="scrubber" min="0" max="100" step="0.2" value="0" />
   <div class="race-legend">
@@ -1226,13 +1277,23 @@ if (typeof L === "undefined") {{
   document.getElementById("race-map").innerHTML =
     '<div class="offline-msg">Map tiles/Leaflet require an internet connection to animate. Seed #' + DATA.seed + ' totals: Priority ' + DATA.priority_total + 's vs Normal ' + DATA.normal_total + 's.</div>';
 }} else {{
-  const map = L.map("race-map", {{ zoomControl: true }});
+  const map = L.map("race-map", {{ zoomControl: true, zoomSnap: 0.25, zoomDelta: 0.5 }});
   L.tileLayer("https://{{s}}.tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png", {{
     attribution: "&copy; OpenStreetMap contributors",
     maxZoom: 19
   }}).addTo(map);
 
   const boundsPts = [...DATA.coords];
+  const barPrio = document.getElementById("bar-prio");
+  const barNorm = document.getElementById("bar-norm");
+  (DATA.signals || []).forEach(s => {{
+    [barPrio, barNorm].forEach((bar, idx) => {{
+      const tick = document.createElement("div");
+      tick.className = "lane-sig-tick" + (idx === 1 && Number(s.norm_wait || 0) > 0 ? " has-red" : "");
+      tick.style.left = (s.pct || 0) + "%";
+      bar.insertBefore(tick, bar.firstChild);
+    }});
+  }});
 
   if (DATA.baseline_coords && DATA.baseline_coords.length > 1) {{
     L.polyline(DATA.baseline_coords, {{
@@ -1266,17 +1327,16 @@ if (typeof L === "undefined") {{
         }}),
         zIndexOffset: 300
       }}).bindTooltip("Accident Road " + acc.id + " (+" + acc.delay_s + "s)").addTo(map);
-      boundsPts.push(...acc.coords);
     }});
   }}
 
-  const routeBounds = L.latLngBounds(boundsPts);
+  const routeBounds = L.latLngBounds(DATA.coords);
   let lastMapWidth = 0;
   function fitRouteView() {{
     const mapEl = document.getElementById("race-map");
     if (!mapEl || mapEl.clientWidth < 50 || mapEl.clientHeight < 50) return;
     map.invalidateSize(false);
-    map.fitBounds(routeBounds, {{ padding: [34, 34], maxZoom: 16 }});
+    map.fitBounds(routeBounds, {{ padding: [24, 24], maxZoom: 16.5 }});
   }}
   fitRouteView();
 
@@ -1302,11 +1362,11 @@ if (typeof L === "undefined") {{
   window.addEventListener("resize", () => setTimeout(fitRouteView, 80));
   document.getElementById("btn-fit").addEventListener("click", fitRouteView);
 
-  const makePin = (bg, label, extraClass, anchorY) => L.divIcon({{
+  const makePin = (bg, label, extraClass, anchorX, anchorY) => L.divIcon({{
     html: '<div class="pin-pill ' + (extraClass || "") + '" style="background:' + bg + ';color:#fff;padding:3px 9px;border-radius:999px;border:2px solid #fff;font-size:11px;font-weight:700;white-space:nowrap;display:inline-flex;align-items:center;gap:4px;box-shadow:0 2px 6px rgba(15,23,42,0.35);">' + label + '</div>',
     className: "",
-    iconSize: [122, 26],
-    iconAnchor: [61, anchorY]
+    iconSize: [124, 26],
+    iconAnchor: [anchorX, anchorY]
   }});
 
   L.marker(DATA.coords[0], {{
@@ -1316,7 +1376,7 @@ if (typeof L === "undefined") {{
       iconSize: [28, 28],
       iconAnchor: [14, 14]
     }}),
-    zIndexOffset: 250
+    zIndexOffset: 200
   }}).bindTooltip("Ambulance Start").addTo(map);
 
   L.marker(DATA.coords[DATA.coords.length - 1], {{
@@ -1326,7 +1386,7 @@ if (typeof L === "undefined") {{
       iconSize: [32, 32],
       iconAnchor: [16, 16]
     }}),
-    zIndexOffset: 500
+    zIndexOffset: 200
   }}).bindTooltip("Hospital Destination").addTo(map);
 
   const sigMarkers = DATA.signals.map(s => {{
@@ -1344,29 +1404,40 @@ if (typeof L === "undefined") {{
     m.bindTooltip("Signal " + s.id + (hasRedStop ? " (Normal Red Wait: " + s.norm_wait + "s)" : " (Green on arrival)"));
     const stopCallout = L.tooltip({{
       permanent: true,
-      direction: "right",
-      offset: [15, 0],
+      direction: "bottom",
+      offset: [0, 14],
       className: "red-stop-callout"
     }});
     return {{ info: s, marker: m, halo: halo, stopCallout: stopCallout, calloutShown: false }};
   }});
 
-  const normMarker = L.marker(DATA.coords[0], {{ icon: makePin("#475569", "🚑 Normal", "", -10), zIndexOffset: 400 }}).addTo(map);
-  const prioMarker = L.marker(DATA.coords[0], {{ icon: makePin("#1B5E3F", "🚑 Priority", "prio-badge", 34), zIndexOffset: 600 }}).addTo(map);
+  const prioDot = L.circleMarker(DATA.coords[0], {{
+    radius: 9, color: "#FFFFFF", weight: 2.5, fillColor: "#1B5E3F", fillOpacity: 1
+  }}).addTo(map);
+  const normDot = L.circleMarker(DATA.coords[0], {{
+    radius: 8, color: "#FFFFFF", weight: 2.5, fillColor: "#475569", fillOpacity: 1
+  }}).addTo(map);
 
-  function samplePosition(steps, t) {{
-    if (t <= 0) return {{ lat: steps[0].lat, lon: steps[0].lon, state: "Starting", waiting: false, crossing: false, rem: 0 }};
+  const normMarker = L.marker(DATA.coords[0], {{ icon: makePin("#475569", "🚑 Normal", "", 106, 28), zIndexOffset: 650 }}).addTo(map);
+  const prioMarker = L.marker(DATA.coords[0], {{ icon: makePin("#1B5E3F", "🚑 Priority", "prio-badge", -14, 28), zIndexOffset: 700 }}).addTo(map);
+
+  function samplePosition(steps, t, isPriority) {{
+    if (t <= 0) return {{ lat: steps[0].lat, lon: steps[0].lon, pct: 0, state: "Starting", waiting: false, crossing: false, rem: 0 }};
     const last = steps[steps.length - 1];
-    if (t >= last.t_dep) return {{ lat: last.lat, lon: last.lon, state: "Arrived (" + last.t_dep + "s)", waiting: false, crossing: false, rem: 0 }};
+    if (t >= last.t_dep) return {{ lat: last.lat, lon: last.lon, pct: 100, state: "Arrived (" + last.t_dep + "s)", waiting: false, crossing: false, rem: 0 }};
     for (let i = 0; i < steps.length; i++) {{
       const cur = steps[i];
       if (t >= cur.t_arr && t <= cur.t_dep) {{
         const rem = Math.max(0, cur.t_dep - t);
-        const isWaiting = cur.wait > 0;
+        const isWaiting = !isPriority && cur.wait > 0;
+        const label = isPriority
+          ? (cur.wait > 0 ? "Preempting (" + Math.ceil(rem) + "s)" : "Priority Green")
+          : (cur.wait > 0 ? "RED STOP (" + Math.ceil(rem) + "s left)" : "Crossing Signal");
         return {{
           lat: cur.lat,
           lon: cur.lon,
-          state: isWaiting ? "RED STOP (" + Math.ceil(rem) + "s left)" : "Crossing Signal",
+          pct: cur.pct || 0,
+          state: label,
           waiting: isWaiting,
           crossing: !isWaiting,
           rem: rem
@@ -1376,9 +1447,12 @@ if (typeof L === "undefined") {{
         const nxt = steps[i + 1];
         if (t > cur.t_dep && t < nxt.t_arr) {{
           const frac = (t - cur.t_dep) / Math.max(0.001, nxt.t_arr - cur.t_dep);
+          const p0 = cur.pct || 0;
+          const p1 = nxt.pct || 0;
           return {{
             lat: cur.lat + (nxt.lat - cur.lat) * frac,
             lon: cur.lon + (nxt.lon - cur.lon) * frac,
+            pct: p0 + (p1 - p0) * frac,
             state: "En Route",
             waiting: false,
             crossing: false,
@@ -1387,7 +1461,7 @@ if (typeof L === "undefined") {{
         }}
       }}
     }}
-    return {{ lat: last.lat, lon: last.lon, state: "Arrived", waiting: false, crossing: false, rem: 0 }};
+    return {{ lat: last.lat, lon: last.lon, pct: 100, state: "Arrived", waiting: false, crossing: false, rem: 0 }};
   }}
 
   let simT = 0;
@@ -1397,10 +1471,26 @@ if (typeof L === "undefined") {{
 
   function renderFrame(t) {{
     simT = Math.max(0, Math.min(maxT, t));
-    const p = samplePosition(DATA.priority_steps, simT);
-    const n = samplePosition(DATA.normal_steps, simT);
+    const p = samplePosition(DATA.priority_steps, simT, true);
+    const n = samplePosition(DATA.normal_steps, simT, false);
+    prioDot.setLatLng([p.lat, p.lon]);
+    normDot.setLatLng([n.lat, n.lon]);
     prioMarker.setLatLng([p.lat, p.lon]);
     normMarker.setLatLng([n.lat, n.lon]);
+
+    normDot.setStyle({{ fillColor: n.waiting ? "#DC2626" : "#475569" }});
+
+    document.getElementById("fill-prio").style.width = p.pct.toFixed(1) + "%";
+    document.getElementById("dot-prio").style.left = p.pct.toFixed(1) + "%";
+    document.getElementById("pct-prio").textContent = Math.round(p.pct) + "%";
+
+    const fillNorm = document.getElementById("fill-norm");
+    const dotNorm = document.getElementById("dot-norm");
+    fillNorm.style.width = n.pct.toFixed(1) + "%";
+    dotNorm.style.left = n.pct.toFixed(1) + "%";
+    fillNorm.className = "lane-fill-norm" + (n.waiting ? " stopped" : "");
+    dotNorm.style.background = n.waiting ? "#DC2626" : "#475569";
+    document.getElementById("pct-norm").textContent = Math.round(n.pct) + "%";
 
     const normEl = normMarker.getElement();
     const normBadge = normEl ? normEl.querySelector(".pin-pill") : null;
@@ -1437,7 +1527,7 @@ if (typeof L === "undefined") {{
       if (isNormRed) {{
         halo.setStyle({{ radius: pulseRadius, opacity: 0.92, fillOpacity: 0.38 }});
         const remRed = Math.max(0, info.norm_dep - simT);
-        stopCallout.setLatLng([info.lat, info.lon]).setContent("🛑 RED STOP · Wait " + Math.ceil(remRed) + "s");
+        stopCallout.setLatLng([info.lat, info.lon]).setContent("🛑 RED STOP · " + Math.ceil(remRed) + "s");
         if (!item.calloutShown) {{
           stopCallout.addTo(map);
           item.calloutShown = true;
@@ -1839,7 +1929,7 @@ def render_simulation_results(payload):
                     use_ml=use_ml,
                     scenario_label=scen_badge,
                 )
-                st.iframe(build_race_playback_html(timeline), height=585)
+                st.iframe(build_race_playback_html(timeline), height=640)
 
     with bento_stats:
         with st.container(border=True):
